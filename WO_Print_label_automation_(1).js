@@ -28,11 +28,60 @@ function (record, search, runtime, https, log) {
     var RIGHT_COL_WIDTH = 242;
 
     // ---------- Main ----------
+    // function afterSubmit(context) {
+
+    //     if (context.type !== context.UserEventType.CREATE) return;
+
+    //     var woId = context.newRecord.id;
+
+    //     try {
+    //         var printerId = runtime.getCurrentScript().getParameter({ name: PRINTER_PARAM });
+    //         if (!printerId) {
+    //             log.error('WO Label', 'Printer parameter ' + PRINTER_PARAM + ' is empty');
+    //             return;
+    //         }
+
+    //         // 1. Should this WO print?
+    //         var soId = context.newRecord.getValue('createdfrom');
+    //         if (!soId) return;
+
+    //         var so = record.load({ type: record.Type.SALES_ORDER, id: soId });
+    //         var etailId = so.getValue(ETAIL_FIELD);
+    //         if (!etailId || !String(etailId).trim()) return;
+
+    //         var wo = record.load({ type: record.Type.WORK_ORDER, id: woId });
+
+    //         // 2. Build the label data
+    //         var labels = buildLabels(wo, so);
+
+    //         // 3. Send to printer
+    //         var result = sendToPrinter(woId, printerId, labels);
+
+    //         log.audit('WO Label Print Submitted', {
+    //             woId: woId,
+    //             soId: soId,
+    //             labels: labels.length,
+    //             templateId: TEMPLATE_ID,
+    //             printerId: printerId,
+    //             apiRecord: result.payload && result.payload.apiRecId,
+    //             printLog: result.payload && result.payload.logId
+    //         });
+
+    //     } catch (e) {
+    //         log.error('WO Label Failed', {
+    //             woId: woId,
+    //             message: e.message,
+    //             stack: e.stack
+    //         });
+    //     }
+    // }
+    // ---------- Main ----------
+    // Deployed on SALES ORDER, After Submit, Create only
     function afterSubmit(context) {
 
         if (context.type !== context.UserEventType.CREATE) return;
 
-        var woId = context.newRecord.id;
+        var soId = context.newRecord.id;
 
         try {
             var printerId = runtime.getCurrentScript().getParameter({ name: PRINTER_PARAM });
@@ -41,41 +90,41 @@ function (record, search, runtime, https, log) {
                 return;
             }
 
-            // 1. Should this WO print?
-            var soId = context.newRecord.getValue('createdfrom');
-            if (!soId) return;
-
+            // 1. Only eTail orders
             var so = record.load({ type: record.Type.SALES_ORDER, id: soId });
             var etailId = so.getValue(ETAIL_FIELD);
             if (!etailId || !String(etailId).trim()) return;
 
-            var wo = record.load({ type: record.Type.WORK_ORDER, id: woId });
+            // 2. For each SO line that has a Work Order -> print it
+            var lines = so.getLineCount({ sublistId: 'item' });
+            for (var i = 0; i < lines; i++) {
 
-            // 2. Build the label data
-            var labels = buildLabels(wo, so);
+                var woId = so.getSublistValue({ sublistId: 'item', fieldId: 'woid', line: i });
+                if (!woId) continue;
 
-            // 3. Send to printer
-            var result = sendToPrinter(woId, printerId, labels);
+                var wo = record.load({ type: record.Type.WORK_ORDER, id: woId });
+                var labels = buildLabels(wo, so);
+                var result = sendToPrinter(woId, printerId, labels);
 
-            log.audit('WO Label Print Submitted', {
-                woId: woId,
-                soId: soId,
-                labels: labels.length,
-                templateId: TEMPLATE_ID,
-                printerId: printerId,
-                apiRecord: result.payload && result.payload.apiRecId,
-                printLog: result.payload && result.payload.logId
-            });
+                log.audit('WO Label Print Submitted', {
+                    woId: woId,
+                    soId: soId,
+                    labels: labels.length,
+                    templateId: TEMPLATE_ID,
+                    printerId: printerId,
+                    apiRecord: result.payload && result.payload.apiRecId,
+                    printLog: result.payload && result.payload.logId
+                });
+            }
 
         } catch (e) {
             log.error('WO Label Failed', {
-                woId: woId,
+                soId: soId,
                 message: e.message,
                 stack: e.stack
             });
         }
     }
-
     // ---------- Label data (same logic as the Advanced PDF template) ----------
     function buildLabels(wo, so) {
 
